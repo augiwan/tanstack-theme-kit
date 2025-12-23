@@ -1,8 +1,6 @@
 import {
   createContext,
-  type Dispatch,
   memo,
-  type PropsWithChildren,
   type ReactNode,
   type SetStateAction,
   useCallback,
@@ -11,48 +9,8 @@ import {
   useMemo,
   useState,
 } from "react";
-
-type ValueObject = {
-  [themeName: string]: string;
-};
-
-export type UseThemeProps = {
-  /** List of all available theme names */
-  themes: string[];
-  /** Forced theme name for the current page */
-  forcedTheme?: string | undefined;
-  /** Update the theme */
-  setTheme: Dispatch<SetStateAction<string>>;
-  /** Active theme name */
-  theme?: string | undefined;
-  /** If enableSystem is true, returns the System theme preference ("dark" or "light"), regardless what the active theme is */
-  systemTheme?: "dark" | "light" | undefined;
-};
-
-export type Attribute = `data-${string}` | "class";
-
-export interface ThemeProviderProps extends PropsWithChildren {
-  /** List of all available theme names */
-  themes?: string[] | undefined;
-  /** Forced theme name for the current page */
-  forcedTheme?: string | undefined;
-  /** Whether to switch between dark and light themes based on prefers-color-scheme */
-  enableSystem?: boolean | undefined;
-  /** Disable all CSS transitions when switching themes */
-  disableTransitionOnChange?: boolean | undefined;
-  /** Whether to indicate to browsers which color scheme is used (dark or light) for built-in UI like inputs and buttons */
-  enableColorScheme?: boolean | undefined;
-  /** Key used to store theme setting in localStorage */
-  storageKey?: string | undefined;
-  /** Default theme name (for v0.0.12 and lower the default was light). If `enableSystem` is false, the default theme is light */
-  defaultTheme?: string | undefined;
-  /** HTML attribute modified based on the active theme. Accepts `class`, `data-*` (meaning any data attribute, `data-mode`, `data-color`, etc.), or an array which could include both */
-  attribute?: Attribute | Attribute[] | undefined;
-  /** Mapping of theme name to HTML attribute value. Object where key is the theme name and value is the attribute value */
-  value?: ValueObject | undefined;
-  /** Nonce string to pass to the inline script for CSP headers */
-  nonce?: string | undefined;
-}
+import { disableAnimation, getSystemTheme, getTheme, script } from "./script";
+import type { ThemeProviderProps, UseThemeProps } from "./types";
 
 const colorSchemes = ["light", "dark"];
 const MEDIA = "(prefers-color-scheme: dark)";
@@ -312,130 +270,4 @@ const ThemeScript = memo(
 
 ThemeScript.displayName = "ThemeScript";
 
-// Helpers
-const getTheme = (key: string, fallback?: string) => {
-  if (isServer) {
-    return fallback;
-  }
-  let theme: string | undefined;
-  try {
-    theme = localStorage.getItem(key) || undefined;
-  } catch {
-    // localStorage might not be available
-  }
-  return theme || fallback;
-};
-
-const disableAnimation = () => {
-  const css = document.createElement("style");
-  css.appendChild(
-    document.createTextNode(
-      "*,*::before,*::after{-webkit-transition:none!important;-moz-transition:none!important;-o-transition:none!important;-ms-transition:none!important;transition:none!important}"
-    )
-  );
-  document.head.appendChild(css);
-
-  return () => {
-    // Force restyle
-    window.getComputedStyle(document.body);
-
-    // Wait for next tick before removing
-    setTimeout(() => {
-      document.head.removeChild(css);
-    }, 1);
-  };
-};
-
-const getSystemTheme = (e?: MediaQueryList | MediaQueryListEvent) => {
-  if (isServer) {
-    return "light";
-  }
-  const event = e ?? window.matchMedia(MEDIA);
-  const isDark = event.matches;
-  const systemTheme = isDark ? "dark" : "light";
-  return systemTheme;
-};
-
-/*
-  This file is adapted from next-themes to work with tanstack start.
-  next-themes can be found at https://github.com/pacocoursey/next-themes under the MIT license.
-*/
-
-// biome-ignore lint/nursery/useMaxParams: Function is serialized and injected as inline script, cannot use options object
-export const script = (
-  attribute: Attribute | Attribute[],
-  storageKey: string,
-  defaultTheme: string,
-  forcedTheme: string | undefined,
-  themes: string[],
-  value: ValueObject | undefined,
-  enableSystem: boolean,
-  enableColorScheme: boolean
-) => {
-  const el = document.documentElement;
-  const systemThemes = ["light", "dark"];
-  const attributes = Array.isArray(attribute) ? attribute : [attribute];
-  const attrValues = value ? Object.values(value) : themes;
-
-  function applyClassAttr(name: string | undefined) {
-    el.classList.remove(...attrValues);
-    if (name) {
-      el.classList.add(name);
-    }
-  }
-
-  function applyDataAttr(attr: string, name: string | undefined) {
-    if (name) {
-      el.setAttribute(attr, name);
-    } else {
-      el.removeAttribute(attr);
-    }
-  }
-
-  function updateDOM(theme: string) {
-    const name = value ? value[theme] : theme;
-
-    for (const attr of attributes) {
-      if (attr === "class") {
-        applyClassAttr(name);
-      } else if (attr.startsWith("data-")) {
-        applyDataAttr(attr, name);
-      }
-    }
-
-    setColorScheme(theme);
-  }
-
-  function setColorScheme(theme: string) {
-    if (!enableColorScheme) {
-      return;
-    }
-
-    const fallback = systemThemes.includes(defaultTheme) ? defaultTheme : null;
-    const colorScheme = systemThemes.includes(theme) ? theme : fallback;
-    el.style.colorScheme = colorScheme || "";
-  }
-
-  function resolveSystemTheme() {
-    return window.matchMedia("(prefers-color-scheme: dark)").matches
-      ? "dark"
-      : "light";
-  }
-
-  if (forcedTheme) {
-    const resolvedForcedTheme =
-      forcedTheme === "system" && enableSystem
-        ? resolveSystemTheme()
-        : forcedTheme;
-    updateDOM(resolvedForcedTheme);
-  } else {
-    try {
-      const themeName = localStorage.getItem(storageKey) || defaultTheme;
-      const isSystem = enableSystem && themeName === "system";
-      const theme = isSystem ? resolveSystemTheme() : themeName;
-      updateDOM(theme);
-    } catch {
-      // localStorage might not be available
-    }
-  }
-};
+export { script };
